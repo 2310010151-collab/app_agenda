@@ -1,21 +1,6 @@
 import 'package:flutter/material.dart';
-
-// ====================
-// 1. Model Data
-// ====================
-class Agenda {
-  String id;
-  String title;
-  String description;
-  Color accentColor; // Menambahkan warna aksen untuk desain unik
-
-  Agenda({
-    required this.id,
-    required this.title,
-    required this.description,
-    required this.accentColor,
-  });
-}
+import 'agenda_service.dart'; // Pastikan file ini ada
+import 'agenda.dart'; // Pastikan file model ini ada
 
 void main() {
   runApp(const AgendaApp());
@@ -29,7 +14,6 @@ class AgendaApp extends StatelessWidget {
     return MaterialApp(
       title: 'AI Unique Agenda CRUD',
       debugShowCheckedModeBanner: false,
-      // Desain Tema: Menggunakan latar belakang off-white agar kartu menonjol
       theme: ThemeData(
         scaffoldBackgroundColor: const Color(0xFFF5F7FA),
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
@@ -59,25 +43,11 @@ class AgendaHomeScreen extends StatefulWidget {
 }
 
 class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
-  // ====================
-  // 2. State (Data Dummy Awal)
-  // ====================
-  List<Agenda> agendaList = [
-    Agenda(
-      id: DateTime.now().toString(),
-      title: "Meeting Proyek AI",
-      description: "Membahas implementasi desain unik pada Flutter.",
-      accentColor: const Color(0xFF6C63FF), // Ungu modern
-    ),
-    Agenda(
-      id: DateTime.now().add(const Duration(seconds: 1)).toString(),
-      title: "Belanja Bulanan",
-      description: "Jangan lupa beli susu, telur, dan kopi.",
-      accentColor: const Color(0xFFFF6584), // Pink/Merah modern
-    ),
-  ];
+  final AgendaService _agendaService = AgendaService();
+  List<Agenda> agendaList = [];
+  bool isLoading = true;
 
-  // Palet warna untuk aksen kartu secara siklis
+  // Palet warna untuk aksen kartu (Frontend Only)
   final List<Color> accentColors = [
     const Color(0xFF6C63FF), // Ungu
     const Color(0xFFFF6584), // Pink/Merah
@@ -85,9 +55,14 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
     const Color(0xFFFFBC00), // Kuning/Oranye
   ];
 
-  // Controllers untuk form
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchAgendas();
+  }
 
   @override
   void dispose() {
@@ -97,57 +72,81 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
   }
 
   // ====================
-  // 3. Fungsi CRUD
+  // 1. FUNGSI API (TERHUBUNG KE LARAVEL)
   // ====================
 
-  // CREATE: Menambah agenda baru
-  void _addAgenda(String title, String desc) {
-    setState(() {
-      agendaList.insert(
-        0, // Tambahkan ke paling atas
-        Agenda(
-          id: DateTime.now().toString(),
-          title: title,
-          description: desc,
-          // Pilih warna berdasarkan urutan untuk variasi visual
-          accentColor: accentColors[agendaList.length % accentColors.length],
-        ),
-      );
-    });
+  // GET: Ambil data dari Database
+  Future<void> _fetchAgendas() async {
+    try {
+      final data = await _agendaService.getAgendas();
+      setState(() {
+        agendaList = data;
+        isLoading = false;
+      });
+    } catch (e) {
+      print(e);
+      setState(() => isLoading = false);
+    }
   }
 
-  // UPDATE: Mengedit agenda yang ada
-  void _updateAgenda(String id, String newTitle, String newDesc) {
-    setState(() {
-      final index = agendaList.indexWhere((element) => element.id == id);
-      if (index != -1) {
-        agendaList[index].title = newTitle;
-        agendaList[index].description = newDesc;
-      }
-    });
+  // CREATE: Tambah ke Database
+  Future<void> _addAgenda(String title, String desc) async {
+    try {
+      await _agendaService.createAgenda(Agenda(
+        judul: title,
+        deskripsi: desc,
+        status: 'pending',
+      ));
+      _fetchAgendas(); // Refresh list setelah simpan
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Berhasil disimpan ke Server")));
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Gagal menyimpan: $e")));
+    }
   }
 
-  // DELETE: Menghapus agenda
-  void _deleteAgenda(String id) {
-    setState(() {
-      agendaList.removeWhere((item) => item.id == id);
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Agenda dihapus"), duration: Duration(seconds: 1)));
+  // UPDATE: Edit data di Database
+  Future<void> _updateAgenda(int id, String newTitle, String newDesc) async {
+    try {
+      await _agendaService.updateAgenda(Agenda(
+        id: id,
+        judul: newTitle,
+        deskripsi: newDesc,
+        status: 'pending',
+      ));
+      _fetchAgendas();
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Data berhasil diupdate")));
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Gagal update: $e")));
+    }
   }
 
+  // DELETE: Hapus dari Database
+  Future<void> _deleteAgenda(int id) async {
+    try {
+      await _agendaService.deleteAgenda(id);
+      _fetchAgendas();
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Agenda dihapus dari Server")));
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Gagal menghapus: $e")));
+    }
+  }
 
   // ====================
-  // 4. UI & Widgets
+  // UI & Widgets
   // ====================
 
-  // Menampilkan Modal Bottom Sheet untuk Tambah/Edit
   void _showAgendaFormPanel({Agenda? itemToEdit}) {
     bool isEditing = itemToEdit != null;
 
     if (isEditing) {
-      _titleController.text = itemToEdit.title;
-      _descController.text = itemToEdit.description;
+      _titleController.text = itemToEdit.judul;
+      _descController.text = itemToEdit.deskripsi;
     } else {
       _titleController.clear();
       _descController.clear();
@@ -155,7 +154,7 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
 
     showModalBottomSheet(
       context: context,
-      isScrollControlled: true, // Agar bisa naik saat keyboard muncul
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) {
         return Container(
@@ -185,7 +184,6 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              // Desain Input Field yang bersih
               _buildModernTextField(
                 controller: _titleController,
                 label: "Judul",
@@ -210,12 +208,15 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
                     if (title.isEmpty) return;
 
                     if (isEditing) {
-                      _updateAgenda(itemToEdit.id, title, desc);
+                      // Pastikan ID tidak null saat update
+                      if (itemToEdit.id != null) {
+                        _updateAgenda(itemToEdit.id!, title, desc);
+                      }
                     } else {
                       _addAgenda(title, desc);
                     }
 
-                    Navigator.pop(context); // Tutup modal
+                    Navigator.pop(context);
                     _titleController.clear();
                     _descController.clear();
                   },
@@ -240,7 +241,6 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
     );
   }
 
-  // Widget Helper untuk Text Field Kustom
   Widget _buildModernTextField({
     required TextEditingController controller,
     required String label,
@@ -270,25 +270,29 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Jurnal Agenda"),
+        title: const Text("Jurnal Agenda (Online)"),
         centerTitle: false,
       ),
-      body: agendaList.isEmpty
-          ? Center(
-              child: Text(
-                "Belum ada agenda.\nTap + untuk menambah.",
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey[400], fontSize: 16),
-              ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: agendaList.length,
-              itemBuilder: (context, index) {
-                final item = agendaList[index];
-                return _buildUniqueAgendaCard(item);
-              },
-            ),
+      body: isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : agendaList.isEmpty
+              ? Center(
+                  child: Text(
+                    "Belum ada data dari Server.\nTap + untuk menambah.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey[400], fontSize: 16),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: agendaList.length,
+                  itemBuilder: (context, index) {
+                    final item = agendaList[index];
+                    // Tentukan warna berdasarkan index agar variatif
+                    final color = accentColors[index % accentColors.length];
+                    return _buildUniqueAgendaCard(item, color);
+                  },
+                ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAgendaFormPanel(),
         backgroundColor: Colors.indigoAccent,
@@ -298,10 +302,7 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
     );
   }
 
-  // ====================
-  // 5. Implementasi Desain Kartu Unik (Core Design)
-  // ====================
-  Widget _buildUniqueAgendaCard(Agenda item) {
+  Widget _buildUniqueAgendaCard(Agenda item, Color accentColor) {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
@@ -315,21 +316,16 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
           ),
         ],
       ),
-      // ClipRRect digunakan agar aksen warna di kiri mengikuti bentuk rounded border
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
         child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Aksen Warna Unik di Kiri
               Container(
                 width: 6,
-                decoration: BoxDecoration(
-                  color: item.accentColor,
-                ),
+                decoration: BoxDecoration(color: accentColor),
               ),
-              // Konten Agenda
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
@@ -337,21 +333,21 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        item.title,
+                        item.judul, // Menggunakan 'judul' sesuai Model
                         style: const TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xFF2D3142), // Warna teks dark modern
+                          color: Color(0xFF2D3142),
                         ),
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        item.description,
+                        item.deskripsi, // Menggunakan 'deskripsi' sesuai Model
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 14,
-                          color: Colors.grey[600], // Warna keterangan lebih soft
+                          color: Colors.grey[600],
                           height: 1.3,
                         ),
                       ),
@@ -359,23 +355,20 @@ class _AgendaHomeScreenState extends State<AgendaHomeScreen> {
                   ),
                 ),
               ),
-              // Tombol Aksi (Edit & Delete)
               Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   IconButton(
                     icon: Icon(Icons.edit_outlined, color: Colors.grey[500], size: 20),
                     onPressed: () => _showAgendaFormPanel(itemToEdit: item),
-                    tooltip: "Edit",
                   ),
                   IconButton(
                     icon: Icon(Icons.delete_outline_rounded, color: Colors.red[300], size: 20),
-                    onPressed: () => _deleteAgenda(item.id),
-                     tooltip: "Hapus",
+                    // Pastikan ID tidak null sebelum delete
+                    onPressed: item.id != null ? () => _deleteAgenda(item.id!) : null,
                   ),
                 ],
               ),
-              const SizedBox(width: 4),
             ],
           ),
         ),
